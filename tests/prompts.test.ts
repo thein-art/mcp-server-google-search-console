@@ -168,7 +168,7 @@ describe("MCP prompts", () => {
         messages: Array<{ role: string; content: { type: string; text: string } }>;
       };
       const text = result.messages[0].content.text;
-      expect(text).toContain("compare_mode=previous_period");
+      expect(text).toContain("compare_period=previous_period");
     });
 
     it("includes actionable report sections", async () => {
@@ -181,6 +181,35 @@ describe("MCP prompts", () => {
       expect(text).toContain("Cannibalization Fixes");
       expect(text).toContain("Rising Topics");
       expect(text).toContain("Declining Topics");
+    });
+  });
+
+  describe("tool references", () => {
+    const ARGS: Record<string, Record<string, string>> = {
+      seo_performance_analysis: { site_url: "test.com", period: "7d" },
+      index_coverage_check: { site_url: "test.com", urls: "https://test.com/a" },
+      content_opportunity_analysis: { site_url: "test.com" },
+    };
+
+    it.each(Object.keys(ARGS))("%s only names tools and parameters that exist", async (name) => {
+      const { handler } = registeredPrompts.get(name)!;
+      const result = (await handler(ARGS[name])) as { messages: Array<{ content: { text: string } }> };
+      const text = result.messages[0].content.text;
+
+      // The tool is get_search_analytics; its comparison parameter is compare_period.
+      expect(text).not.toMatch(/(?<!get_)search_analytics/);
+      expect(text).not.toContain("compare_mode");
+      expect(text).not.toContain("includingRegex");
+    });
+
+    it("seo_performance_analysis tells the model which dates to query", async () => {
+      const { handler } = registeredPrompts.get("seo_performance_analysis")!;
+      const result = (await handler({ site_url: "test.com", period: "90d" })) as { messages: Array<{ content: { text: string } }> };
+      const text = result.messages[0].content.text;
+
+      expect(text).toContain("Call get_search_analytics for \"test.com\" with dimensions=[query]");
+      expect(text).toContain("the last 90 complete days, ending 3 days ago");
+      expect(text).toContain("compare_period=previous_period");
     });
   });
 });

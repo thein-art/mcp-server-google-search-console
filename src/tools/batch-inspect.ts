@@ -75,7 +75,7 @@ export function registerBatchInspectTool(server: McpServer, client: GscApiClient
       // URLs finish out of order (concurrency 5); the spec requires progress to increase.
       let completed = 0;
 
-      const results = await mapWithConcurrency(urls, async (url): Promise<CompactResult> => {
+      const inspect = async (url: string): Promise<CompactResult> => {
         try {
           const body: Record<string, unknown> = {
             inspectionUrl: url,
@@ -92,7 +92,7 @@ export function registerBatchInspectTool(server: McpServer, client: GscApiClient
           const r = data.inspectionResult;
           const idx = r.indexStatusResult;
 
-          const result: CompactResult = {
+          return {
             url,
             _summary: buildInspectionSummary(r),
             verdict: idx?.verdict ?? "UNKNOWN",
@@ -102,16 +102,6 @@ export function registerBatchInspectTool(server: McpServer, client: GscApiClient
             googleCanonical: idx?.googleCanonical,
             userCanonical: idx?.userCanonical,
           };
-
-          // Send progress notification after each completed URL
-          if (progressToken !== undefined) {
-            ctx.mcpReq.notify({
-              method: "notifications/progress" as const,
-              params: { progressToken, progress: ++completed, total: urls.length },
-            }).catch(() => {});
-          }
-
-          return result;
         } catch (e) {
           // Re-throw abort errors to stop the batch
           if (e instanceof DOMException && e.name === "AbortError") throw e;
@@ -123,6 +113,18 @@ export function registerBatchInspectTool(server: McpServer, client: GscApiClient
             error: e instanceof Error ? e.message : String(e),
           };
         }
+      };
+
+      const results = await mapWithConcurrency(urls, async (url) => {
+        const result = await inspect(url);
+        // One progress notification per finished URL, whether it succeeded or failed.
+        if (progressToken !== undefined) {
+          ctx.mcpReq.notify({
+            method: "notifications/progress" as const,
+            params: { progressToken, progress: ++completed, total: urls.length },
+          }).catch(() => {});
+        }
+        return result;
       }, 5, signal);
 
       // Build aggregate summary
