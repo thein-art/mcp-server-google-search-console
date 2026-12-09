@@ -23,19 +23,18 @@ import type { SiteList, SitemapList } from "./types.js";
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
 
-let mcpServer: McpServer | null = null;
-
-function log(msg: string, level: "info" | "warning" | "error" = "info") {
+// Diagnostics go to stderr only. MCP's protocol-level logging is deprecated
+// (spec 2026-07-28, SEP-2577); stderr is the recommended channel for stdio servers.
+function log(msg: string) {
   console.error(`[gsc-mcp] ${msg}`);
-  mcpServer?.sendLoggingMessage({ level, data: msg }).catch(() => {});
 }
 
 // Process-level error handlers as safety nets
 process.on("unhandledRejection", (reason) => {
-  log(`Unhandled rejection: ${reason instanceof Error ? reason.message : String(reason)}`, "error");
+  log(`Unhandled rejection: ${reason instanceof Error ? reason.message : String(reason)}`);
 });
 process.on("uncaughtException", (err) => {
-  log(`Uncaught exception: ${err.message}`, "error");
+  log(`Uncaught exception: ${err.message}`);
   process.exit(1);
 });
 
@@ -54,9 +53,8 @@ async function main() {
 
   const server = new McpServer(
     { name: "google-search-console", version },
-    { capabilities: { logging: {} }, enforceStrictCapabilities: true },
+    { enforceStrictCapabilities: true },
   );
-  mcpServer = server;
 
   // Read tools — always available
   registerListSitesTool(server, client);
@@ -104,7 +102,7 @@ async function main() {
       };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      log(`Resource sites://list error: ${msg}`, "error");
+      log(`Resource sites://list error: ${msg}`);
       return {
         contents: [
           {
@@ -162,7 +160,7 @@ async function main() {
         };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        log(`Resource sitemaps://${site_url} error: ${msg}`, "error");
+        log(`Resource sitemaps://${site_url} error: ${msg}`);
         return {
           contents: [
             {
