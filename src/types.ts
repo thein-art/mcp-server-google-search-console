@@ -38,9 +38,17 @@ export type PermissionLevel =
   | "siteRestrictedUser"
   | "siteUnverifiedUser";
 
+/** Set only for platform properties (siteUrl starts with "sc-creator-profile:"). */
+export interface PlatformProperty {
+  /** "youtube" | "instagram" | "tiktok" | "x" */
+  platform: string;
+  handle?: string;
+}
+
 export interface Site {
   siteUrl: string;
   permissionLevel: PermissionLevel;
+  platformProperty?: PlatformProperty;
 }
 
 export interface SiteList {

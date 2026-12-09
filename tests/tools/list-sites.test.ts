@@ -286,4 +286,61 @@ describe("list_sites tool", () => {
       vi.unstubAllGlobals();
     });
   });
+
+  describe("platform properties", () => {
+    it("lists each platform property on its own, with platform and handle", async () => {
+      mockApiSuccess({
+        siteEntry: [
+          { siteUrl: "sc-domain:example.com", permissionLevel: "siteOwner" },
+          { siteUrl: "https://www.example.com/", permissionLevel: "siteFullUser" },
+          {
+            siteUrl: "sc-creator-profile:tiktok.com/user/xyz",
+            permissionLevel: "siteOwner",
+            platformProperty: { platform: "tiktok", handle: "@xyz" },
+          },
+          {
+            siteUrl: "sc-creator-profile:youtube.com/channel/UC123",
+            permissionLevel: "siteFullUser",
+            platformProperty: { platform: "youtube" },
+          },
+        ],
+      });
+
+      const parsed = parseResult(await handler(mockCtx, {}));
+
+      expect(parsed.total).toBe(4);
+      expect(parsed.sites).toEqual([
+        {
+          domain: "example.com",
+          default: "sc-domain:example.com",
+          properties: [
+            { url: "sc-domain:example.com", permission: "owner", type: "domain" },
+            { url: "https://www.example.com/", permission: "full", type: "https" },
+          ],
+        },
+        { url: "sc-creator-profile:tiktok.com/user/xyz", permission: "owner", platform: "tiktok", handle: "@xyz" },
+        { url: "sc-creator-profile:youtube.com/channel/UC123", permission: "full", platform: "youtube" },
+      ]);
+
+      vi.unstubAllGlobals();
+    });
+
+    it("does not group platform properties together when Google sends no platform details", async () => {
+      mockApiSuccess({
+        siteEntry: [
+          { siteUrl: "sc-creator-profile:tiktok.com/user/a", permissionLevel: "siteOwner" },
+          { siteUrl: "sc-creator-profile:tiktok.com/user/b", permissionLevel: "siteOwner" },
+        ],
+      });
+
+      const parsed = parseResult(await handler(mockCtx, {}));
+
+      expect(parsed.sites).toEqual([
+        { url: "sc-creator-profile:tiktok.com/user/a", permission: "owner" },
+        { url: "sc-creator-profile:tiktok.com/user/b", permission: "owner" },
+      ]);
+
+      vi.unstubAllGlobals();
+    });
+  });
 });
