@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { GscApiClient } from "../api-client.js";
 import type { SiteResolver } from "../site-resolver.js";
 import type { Site } from "../types.js";
@@ -27,7 +27,7 @@ export function registerSiteDetailsTool(server: McpServer, client: GscApiClient,
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ site_url }, { signal }) => {
+  }, async ({ site_url }, { mcpReq: { signal } }) => {
     try {
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
       const data = await client.get<Site>(`/sites/${encodeSiteUrl(siteUrl)}`, signal);

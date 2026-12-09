@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { GscApiClient } from "../api-client.js";
 import type { SiteResolver } from "../site-resolver.js";
 import type { SearchAnalyticsResponse, DimensionFilter, Dimension } from "../types.js";
@@ -291,7 +291,7 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
     start_row,
     data_state,
     date_granularity,
-  }, { signal }) => {
+  }, { mcpReq: { signal } }) => {
     try {
       // Validate comparison params
       if (compare_period && (compare_start_date || compare_end_date)) {

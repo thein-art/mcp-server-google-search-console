@@ -1,19 +1,19 @@
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 
 export function registerPrompts(server: McpServer, completableSiteUrl: ZodTypeAny) {
   server.registerPrompt("seo_performance_analysis", {
     title: "SEO Performance Analysis",
     description:
       "Guided 5-step SEO performance analysis: Top Queries → Top Pages → Device Split → Country Split → Trends. Produces a structured report with actionable insights.",
-    argsSchema: {
+    argsSchema: z.object({
       site_url: completableSiteUrl,
       period: z
         .enum(["7d", "28d", "90d"])
         .default("28d")
         .describe("Analysis period: 7d, 28d, or 90d"),
-    },
+    }),
   }, async ({ site_url, period }) => {
     const days = period === "7d" ? 7 : period === "90d" ? 90 : 28;
 
@@ -66,12 +66,12 @@ export function registerPrompts(server: McpServer, completableSiteUrl: ZodTypeAn
     title: "Index Coverage Check",
     description:
       "URL inspection workflow that checks indexing status for one or more URLs using batch_inspect_urls, then produces a structured coverage report.",
-    argsSchema: {
+    argsSchema: z.object({
       site_url: completableSiteUrl,
       urls: z
         .string()
         .describe("Comma-separated list of URLs to inspect (max 20)"),
-    },
+    }),
   }, async ({ site_url, urls }) => {
     const urlList = urls
       .split(",")
@@ -118,11 +118,11 @@ export function registerPrompts(server: McpServer, completableSiteUrl: ZodTypeAn
     title: "Content Opportunity Analysis",
     description:
       "Full-funnel SEO opportunity analysis: Low-Hanging Fruit identification (positions 5-20 with high impressions), Keyword Cannibalization detection (queries ranking on multiple pages), and Trending analysis via comparison mode.",
-    argsSchema: {
+    argsSchema: z.object({
       site_url: z
         .string()
         .describe("The site to analyze (e.g. 'example.com')"),
-    },
+    }),
   }, async ({ site_url }) => {
     return {
       messages: [

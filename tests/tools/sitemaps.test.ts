@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { GscApiClient } from "../../src/api-client.js";
 import { SiteResolver } from "../../src/site-resolver.js";
 import { registerListSitemapsTool } from "../../src/tools/list-sitemaps.js";
@@ -7,9 +7,9 @@ import { registerSubmitSitemapTool } from "../../src/tools/submit-sitemap.js";
 import { registerDeleteSitemapTool } from "../../src/tools/delete-sitemap.js";
 
 const mockTokenProvider = async () => "ya29.mock-token";
-const mockExtra = { signal: undefined as unknown as AbortSignal };
+const mockCtx = { mcpReq: { signal: undefined as unknown as AbortSignal } };
 
-type Handler = (args: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<unknown>;
+type Handler = (args: Record<string, unknown>, ctx: { mcpReq: { signal: AbortSignal } }) => Promise<unknown>;
 
 function captureHandler(
   server: McpServer,
@@ -69,7 +69,7 @@ describe("list_sitemaps", () => {
   it("returns empty sitemaps array when none exist", async () => {
     mockFetchJson({ sitemap: undefined });
 
-    const result = await handler({ site_url: "https://example.com/" }, mockExtra);
+    const result = await handler({ site_url: "https://example.com/" }, mockCtx);
     const parsed = parseResult(result);
 
     expect(parsed.sitemaps).toEqual([]);
@@ -109,7 +109,7 @@ describe("list_sitemaps", () => {
       ],
     });
 
-    const result = await handler({ site_url: "https://example.com/" }, mockExtra);
+    const result = await handler({ site_url: "https://example.com/" }, mockCtx);
     const parsed = parseResult(result);
 
     const sitemaps = parsed.sitemaps as Array<Record<string, unknown>>;
@@ -155,7 +155,7 @@ describe("list_sitemaps", () => {
       ],
     });
 
-    const result = await handler({ site_url: "https://example.com/" }, mockExtra);
+    const result = await handler({ site_url: "https://example.com/" }, mockCtx);
     const parsed = parseResult(result);
 
     const sitemaps = parsed.sitemaps as Array<Record<string, unknown>>;
@@ -173,7 +173,7 @@ describe("list_sitemaps", () => {
     await handler({
       site_url: "https://example.com/",
       sitemapIndex: "https://example.com/sitemap_index.xml",
-    }, mockExtra);
+    }, mockCtx);
 
     const url = mockFetch.mock.calls[0][0] as string;
     expect(url).toContain("sitemapIndex=");
@@ -190,7 +190,7 @@ describe("list_sitemaps", () => {
       json: async () => ({ error: { message: "Forbidden" } }),
     }));
 
-    const result = await handler({ site_url: "https://example.com/" }, mockExtra);
+    const result = await handler({ site_url: "https://example.com/" }, mockCtx);
     expect((result as { isError: boolean }).isError).toBe(true);
 
     vi.unstubAllGlobals();
@@ -217,7 +217,7 @@ describe("submit_sitemap", () => {
     const result = await handler({
       site_url: "https://example.com/",
       feedpath: "https://example.com/sitemap.xml",
-    }, mockExtra);
+    }, mockCtx);
 
     const parsed = parseResult(result);
     expect(parsed.success).toBe(true);
@@ -237,7 +237,7 @@ describe("submit_sitemap", () => {
     await handler({
       site_url: "https://example.com/",
       feedpath: "https://example.com/sitemap.xml",
-    }, mockExtra);
+    }, mockCtx);
 
     const url = mockFetch.mock.calls[0][0] as string;
     expect(url).toContain(encodeURIComponent("https://example.com/sitemap.xml"));
@@ -256,7 +256,7 @@ describe("submit_sitemap", () => {
     const result = await handler({
       site_url: "https://example.com/",
       feedpath: "https://example.com/sitemap.xml",
-    }, mockExtra);
+    }, mockCtx);
 
     expect((result as { isError: boolean }).isError).toBe(true);
 
@@ -285,7 +285,7 @@ describe("delete_sitemap", () => {
       site_url: "https://example.com/",
       feedpath: "https://example.com/sitemap.xml",
       confirm: false,
-    }, mockExtra);
+    }, mockCtx);
 
     expect((result as { isError: boolean }).isError).toBe(true);
     expect((result as { content: Array<{ text: string }> }).content[0].text).toContain("not confirmed");
@@ -300,7 +300,7 @@ describe("delete_sitemap", () => {
       site_url: "https://example.com/",
       feedpath: "https://example.com/sitemap.xml",
       confirm: true,
-    }, mockExtra);
+    }, mockCtx);
 
     const parsed = parseResult(result);
     expect(parsed.success).toBe(true);
@@ -326,7 +326,7 @@ describe("delete_sitemap", () => {
       site_url: "https://example.com/",
       feedpath: "https://example.com/nonexistent.xml",
       confirm: true,
-    }, mockExtra);
+    }, mockCtx);
 
     expect((result as { isError: boolean }).isError).toBe(true);
 
