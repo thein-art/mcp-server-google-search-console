@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { GscApiClient } from "../api-client.js";
 import type { SiteResolver } from "../site-resolver.js";
 import { toolResult, toolError, encodeSiteUrl, resolveSiteUrl } from "../util.js";
@@ -20,7 +20,7 @@ export function registerSubmitSitemapTool(server: McpServer, client: GscApiClien
       idempotentHint: false,
       openWorldHint: true,
     },
-  }, async ({ site_url, feedpath }, { signal }) => {
+  }, async ({ site_url, feedpath }, { mcpReq: { signal } }) => {
     try {
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
       await client.put(

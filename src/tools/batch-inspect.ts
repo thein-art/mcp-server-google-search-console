@@ -1,8 +1,6 @@
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
-import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { GscApiClient } from "../api-client.js";
 import type { SiteResolver } from "../site-resolver.js";
 import type { InspectUrlResponse } from "../types.js";
@@ -69,13 +67,15 @@ export function registerBatchInspectTool(server: McpServer, client: GscApiClient
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ urls, site_url, language_code }, extra: RequestHandlerExtra<ServerRequest, ServerNotification>) => {
+  }, async ({ urls, site_url, language_code }, ctx: ServerContext) => {
     try {
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
-      const { signal, sendNotification, _meta } = extra;
+      const { signal, _meta } = ctx.mcpReq;
       const progressToken = _meta?.progressToken;
+      // URLs finish out of order (concurrency 5); the spec requires progress to increase.
+      let completed = 0;
 
-      const results = await mapWithConcurrency(urls, async (url, index): Promise<CompactResult> => {
+      const results = await mapWithConcurrency(urls, async (url): Promise<CompactResult> => {
         try {
           const body: Record<string, unknown> = {
             inspectionUrl: url,
@@ -105,9 +105,9 @@ export function registerBatchInspectTool(server: McpServer, client: GscApiClient
 
           // Send progress notification after each completed URL
           if (progressToken !== undefined) {
-            sendNotification({
+            ctx.mcpReq.notify({
               method: "notifications/progress" as const,
-              params: { progressToken, progress: index + 1, total: urls.length },
+              params: { progressToken, progress: ++completed, total: urls.length },
             }).catch(() => {});
           }
 

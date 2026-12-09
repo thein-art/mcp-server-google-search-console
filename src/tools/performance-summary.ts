@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { GscApiClient } from "../api-client.js";
 import type { SiteResolver } from "../site-resolver.js";
 import type { SearchAnalyticsResponse } from "../types.js";
@@ -49,7 +49,7 @@ export function registerPerformanceSummaryTool(
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ site_url, period, search_type }, { signal }) => {
+  }, async ({ site_url, period, search_type }, { mcpReq: { signal } }) => {
     try {
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
       const days = PERIOD_DAYS[period ?? "28d"];

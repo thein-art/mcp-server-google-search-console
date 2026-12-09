@@ -17,7 +17,8 @@ Community-built MCP server for the Google Search Console API. Provides search an
 - **Service Account & OAuth** — choose headless or interactive authentication
 - **Read-only by default** — write tools are only registered when write scope is configured
 - **Safety gates** — `delete_sitemap` requires explicit `confirm: true`
-- **Minimal dependencies** — only `@modelcontextprotocol/sdk` and `zod`
+- **Minimal dependencies** — only `@modelcontextprotocol/server` and `zod`
+- **Current protocol** — speaks MCP revision 2026-07-28 and still serves clients on earlier revisions
 
 ## Quick Start
 

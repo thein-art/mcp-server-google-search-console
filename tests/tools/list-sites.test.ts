@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { GscApiClient } from "../../src/api-client.js";
 import { registerListSitesTool } from "../../src/tools/list-sites.js";
 
 const mockTokenProvider = async () => "ya29.mock-token";
-const mockExtra = { signal: undefined as unknown as AbortSignal };
+const mockCtx = { mcpReq: { signal: undefined as unknown as AbortSignal } };
 
 function mockApiSuccess(data: unknown) {
   const mockFetch = vi.fn().mockResolvedValue({
@@ -49,7 +49,7 @@ describe("list_sites tool", () => {
       ],
     });
 
-    const result = await handler(mockExtra, {});
+    const result = await handler(mockCtx, {});
     const parsed = parseResult(result);
     expect(parsed.total).toBe(1);
     expect(parsed.sites).toHaveLength(1);
@@ -60,7 +60,7 @@ describe("list_sites tool", () => {
   it("handles empty site list", async () => {
     mockApiSuccess({ siteEntry: [] });
 
-    const result = await handler(mockExtra, {});
+    const result = await handler(mockCtx, {});
     const parsed = parseResult(result);
     expect(parsed.total).toBe(0);
     expect(parsed.sites).toEqual([]);
@@ -71,7 +71,7 @@ describe("list_sites tool", () => {
   it("handles missing siteEntry", async () => {
     mockApiSuccess({});
 
-    const result = await handler(mockExtra, {});
+    const result = await handler(mockCtx, {});
     const parsed = parseResult(result);
     expect(parsed.total).toBe(0);
     expect(parsed.sites).toEqual([]);
@@ -87,7 +87,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].url).toBe("sc-domain:example.com");
@@ -105,7 +105,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].permission).toBe("full");
@@ -120,7 +120,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].url).toBe("https://example.com/blog/");
@@ -139,7 +139,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
 
@@ -158,7 +158,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
 
@@ -177,7 +177,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].default).toBe("sc-domain:example.com");
@@ -193,7 +193,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].default).toBe("https://example.com/");
@@ -209,7 +209,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].default).toBe("https://example.com/");
@@ -226,7 +226,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].permission).toBe("unverified");
@@ -243,7 +243,7 @@ describe("list_sites tool", () => {
         ],
       });
 
-      const result = await handler(mockExtra, {});
+      const result = await handler(mockCtx, {});
       const parsed = parseResult(result);
       const sites = parsed.sites as Array<Record<string, unknown>>;
       expect(sites[0].url).toBe("https://verified.com/");
@@ -261,7 +261,7 @@ describe("list_sites tool", () => {
       json: async () => ({ error: { message: "Internal error" } }),
     }));
 
-    const result = await handler(mockExtra, {});
+    const result = await handler(mockCtx, {});
     expect((result as { isError: boolean }).isError).toBe(true);
 
     vi.unstubAllGlobals();
@@ -272,7 +272,7 @@ describe("list_sites tool", () => {
       mockApiSuccess({
         siteEntry: [{ siteUrl: "https://a.com/", permissionLevel: "siteOwner" }],
       });
-      const parsed = parseResult(await handler(mockExtra, {}));
+      const parsed = parseResult(await handler(mockCtx, {}));
       expect((parsed.sites as Array<Record<string, unknown>>)[0].permission).toBe("owner");
       vi.unstubAllGlobals();
     });
@@ -281,7 +281,7 @@ describe("list_sites tool", () => {
       mockApiSuccess({
         siteEntry: [{ siteUrl: "https://a.com/", permissionLevel: "siteRestrictedUser" }],
       });
-      const parsed = parseResult(await handler(mockExtra, {}));
+      const parsed = parseResult(await handler(mockCtx, {}));
       expect((parsed.sites as Array<Record<string, unknown>>)[0].permission).toBe("restricted");
       vi.unstubAllGlobals();
     });

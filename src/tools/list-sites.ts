@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { GscApiClient } from "../api-client.js";
 import type { SiteList, PermissionLevel } from "../types.js";
 import { toolResult, toolError } from "../util.js";
@@ -69,7 +69,7 @@ export function registerListSitesTool(server: McpServer, client: GscApiClient) {
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ signal }) => {
+  }, async ({ mcpReq: { signal } }) => {
     try {
       const data = await client.get<SiteList>("/sites", signal);
       const sites = data.siteEntry ?? [];

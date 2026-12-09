@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { GscApiClient } from "../api-client.js";
 import type { SiteResolver } from "../site-resolver.js";
 import { toolResult, toolError, encodeSiteUrl, resolveSiteUrl } from "../util.js";
@@ -23,7 +23,7 @@ export function registerDeleteSitemapTool(server: McpServer, client: GscApiClien
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ site_url, feedpath, confirm }, { signal }) => {
+  }, async ({ site_url, feedpath, confirm }, { mcpReq: { signal } }) => {
     try {
       if (!confirm) {
         throw new Error(

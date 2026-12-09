@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module";
-import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { completable } from "@modelcontextprotocol/sdk/server/completable.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer, ResourceTemplate, completable } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createTokenProvider, hasWriteScope } from "./auth.js";
 import { GscApiClient } from "./api-client.js";
 import { SiteResolver } from "./site-resolver.js";
@@ -38,13 +37,12 @@ process.on("uncaughtException", (err) => {
   process.exit(1);
 });
 
-async function main() {
-  const { provider, label } = await createTokenProvider();
-  log(`Authenticated via ${label}`);
-
-  const client = new GscApiClient(provider);
-  const resolver = new SiteResolver(client);
-
+/**
+ * Build one server instance. serveStdio calls this once per connection, after the
+ * opening exchange has decided whether the client speaks the 2025-era protocol
+ * (initialize handshake) or revision 2026-07-28.
+ */
+function buildServer(client: GscApiClient, resolver: SiteResolver): McpServer {
   // Completable site_url schema — enables autocomplete in MCP clients
   const completableSiteUrl = completable(siteUrlSchema, async (value) => {
     const urls = await resolver.listSiteUrls();
@@ -175,14 +173,25 @@ async function main() {
   );
   log("Registered sitemaps://{site_url} resource template.");
 
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  return server;
+}
+
+async function main() {
+  const { provider, label } = await createTokenProvider();
+  log(`Authenticated via ${label}`);
+
+  const client = new GscApiClient(provider);
+  const resolver = new SiteResolver(client);
+
+  const handle = serveStdio(() => buildServer(client, resolver), {
+    onerror: (err) => log(`Transport error: ${err.message}`),
+  });
   log("Server started.");
 
   // Graceful shutdown
   const shutdown = async () => {
     log("Shutting down...");
-    await server.close();
+    await handle.close();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);
