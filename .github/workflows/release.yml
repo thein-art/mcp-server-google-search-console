@@ -12,6 +12,11 @@ permissions:
   pull-requests: write
   id-token: write
 
+# One release at a time: two merges in quick succession must not publish in parallel.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     name: Semantic Release
