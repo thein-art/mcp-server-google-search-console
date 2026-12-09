@@ -273,6 +273,32 @@ describe("batch_inspect_urls tool", () => {
     vi.unstubAllGlobals();
   });
 
+  it("counts a failed URL as finished, so progress reaches the total", async () => {
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => {
+      if (call++ === 1) {
+        return { ok: false, status: 500, headers: new Headers(), text: async () => JSON.stringify({ error: { message: "Internal error" } }) };
+      }
+      return { ok: true, text: async () => JSON.stringify({ inspectionResult: { indexStatusResult: { verdict: "PASS" } } }) };
+    }));
+    const notify = vi.fn().mockResolvedValue(undefined);
+    const ctx = { mcpReq: { signal: undefined as unknown as AbortSignal, notify, _meta: { progressToken: 7 } } };
+
+    const parsed = parseResult(await handler({
+      urls: ["https://example.com/a", "https://example.com/b", "https://example.com/c"],
+      site_url: "https://example.com/",
+    }, ctx));
+
+    expect((parsed.results as Array<{ verdict: string }>).map((r) => r.verdict).sort()).toEqual(["ERROR", "PASS", "PASS"]);
+    expect(notify.mock.calls.map(([n]) => (n as { params: { progress: number; total: number } }).params)).toEqual([
+      { progressToken: 7, progress: 1, total: 3 },
+      { progressToken: 7, progress: 2, total: 3 },
+      { progressToken: 7, progress: 3, total: 3 },
+    ]);
+
+    vi.unstubAllGlobals();
+  });
+
   it("sends no progress notification without a progressToken", async () => {
     mockInspectionResponses([{ verdict: "PASS" }]);
     mockCtx.mcpReq.notify.mockClear();

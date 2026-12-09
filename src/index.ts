@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module";
-import { McpServer, ResourceTemplate, completable } from "@modelcontextprotocol/server";
+import { McpServer, completable } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createTokenProvider, hasWriteScope } from "./auth.js";
 import { GscApiClient } from "./api-client.js";
@@ -15,9 +15,8 @@ import { registerSubmitSitemapTool } from "./tools/submit-sitemap.js";
 import { registerDeleteSitemapTool } from "./tools/delete-sitemap.js";
 import { registerPerformanceSummaryTool } from "./tools/performance-summary.js";
 import { registerPrompts } from "./prompts.js";
-import { summarizeSitemap } from "./tools/list-sitemaps.js";
+import { registerResources } from "./resources.js";
 import { siteUrlSchema } from "./util.js";
-import type { SiteList, SitemapList } from "./types.js";
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
@@ -76,102 +75,9 @@ function buildServer(client: GscApiClient, resolver: SiteResolver): McpServer {
   registerPrompts(server, completableSiteUrl);
   log("Registered 3 MCP prompts.");
 
-  // MCP Resource — sites://list for property auto-discovery
-  server.registerResource("gsc_sites", "sites://list", {
-    title: "GSC Properties",
-    description: "List all Google Search Console properties accessible with the current credentials. Enables LLMs to auto-discover available sites without calling list_sites first.",
-    mimeType: "application/json",
-    annotations: { audience: ["assistant"], priority: 1.0 },
-  }, async () => {
-    try {
-      const data = await client.get<SiteList>("/sites");
-      const sites = (data.siteEntry ?? []).map((s) => ({
-        siteUrl: s.siteUrl,
-        permissionLevel: s.permissionLevel,
-      }));
-      return {
-        contents: [
-          {
-            uri: "sites://list",
-            mimeType: "application/json",
-            text: JSON.stringify(sites, null, 2),
-          },
-        ],
-      };
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      log(`Resource sites://list error: ${msg}`);
-      return {
-        contents: [
-          {
-            uri: "sites://list",
-            mimeType: "application/json",
-            text: JSON.stringify({ error: msg }),
-          },
-        ],
-      };
-    }
-  });
-  log("Registered sites://list resource.");
-
-  // MCP Resource Template — sitemaps for a specific property
-  server.registerResource(
-    "gsc_sitemaps",
-    new ResourceTemplate("sitemaps://{site_url}", {
-      list: async () => {
-        const urls = await resolver.listSiteUrls();
-        return {
-          resources: urls.map((u) => ({
-            uri: `sitemaps://${u}`,
-            name: `Sitemaps for ${u}`,
-            mimeType: "application/json",
-          })),
-        };
-      },
-      complete: {
-        site_url: async (value) => {
-          const urls = await resolver.listSiteUrls();
-          return urls.filter((u) => u.toLowerCase().includes(value.toLowerCase()));
-        },
-      },
-    }),
-    {
-      title: "GSC Sitemaps",
-      description:
-        "List all sitemaps for a Google Search Console property. Returns sitemap health summary with errors, warnings, and index rates.",
-      mimeType: "application/json",
-      annotations: { audience: ["assistant"], priority: 0.5 },
-    },
-    async (uri, { site_url }) => {
-      try {
-        const encoded = encodeURIComponent(site_url as string);
-        const data = await client.get<SitemapList>(`/sites/${encoded}/sitemaps`);
-        const sitemaps = (data.sitemap ?? []).map(summarizeSitemap);
-        return {
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: "application/json",
-              text: JSON.stringify(sitemaps, null, 2),
-            },
-          ],
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        log(`Resource sitemaps://${site_url} error: ${msg}`);
-        return {
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: "application/json",
-              text: JSON.stringify({ error: msg }),
-            },
-          ],
-        };
-      }
-    },
-  );
-  log("Registered sitemaps://{site_url} resource template.");
+  // MCP Resources — sites://list and sitemaps://{site_url}
+  registerResources(server, client, resolver, log);
+  log("Registered sites://list resource and sitemaps://{site_url} resource template.");
 
   return server;
 }

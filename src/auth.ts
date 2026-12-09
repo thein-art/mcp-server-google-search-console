@@ -302,6 +302,13 @@ export async function refreshOAuthToken(
 
   if (!res.ok) {
     const text = await res.text();
+    if (text.includes("invalid_grant")) {
+      throw new Error(
+        `OAuth token refresh failed (${res.status}): Google rejected the stored refresh token (invalid_grant): it has expired or was revoked. ` +
+        `Delete "${getOAuthTokenPath()}" and restart the server to sign in again. ` +
+        "Refresh tokens of an OAuth app whose consent screen is in \"Testing\" status expire after 7 days.",
+      );
+    }
     throw new Error(`OAuth token refresh failed (${res.status}): ${text.slice(0, 500)}`);
   }
 
