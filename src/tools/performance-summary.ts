@@ -33,8 +33,9 @@ export function registerPerformanceSummaryTool(
     description: [
       "Get a quick performance overview for a site: aggregated metrics for the current period,",
       "automatic comparison with the previous period (same length), and top 10 queries by clicks.",
+      "Discover, Google News and the generative AI scope have no query data and no average position, so top_queries and position are omitted there.",
       "One call instead of multiple get_search_analytics calls. Ideal for 'how is the site doing?' questions.",
-      "Set scope to 'generativeAi' for performance in generative AI features only (no position, no top queries; data from 2026-05-18).",
+      "Set scope to 'generativeAi' for performance in generative AI features only (data from 2026-05-18).",
     ].join(" "),
     inputSchema: z.object({
       site_url: completableSiteUrl,
@@ -60,8 +61,8 @@ export function registerPerformanceSummaryTool(
   }, async ({ site_url, period, search_type, scope }, { mcpReq: { signal } }) => {
     try {
       validateScope(scope, search_type);
-      // The generative AI scope has no query-level breakdown.
-      const withTopQueries = scope !== "generativeAi";
+      // Discover, Google News and the generative AI scope report neither queries nor an average position.
+      const hasQueryData = scope !== "generativeAi" && search_type !== "discover" && search_type !== "googleNews";
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
       const days = PERIOD_DAYS[period ?? "28d"];
       const endDate = today();
@@ -86,14 +87,12 @@ export function registerPerformanceSummaryTool(
       const [currentData, previousData, topQueriesData] = await Promise.all([
         client.post<SearchAnalyticsResponse>(endpoint, buildBody(startDate, endDate), signal),
         client.post<SearchAnalyticsResponse>(endpoint, buildBody(prevStartDate, prevEndDate), signal),
-        withTopQueries
+        hasQueryData
           ? client.post<SearchAnalyticsResponse>(endpoint, buildBody(startDate, endDate, ["query"], 10), signal)
           : Promise.resolve<SearchAnalyticsResponse>({}),
       ]);
 
-      // No position for Discover, Google News and the generative AI scope.
-      const hasPosition = scope !== "generativeAi" && search_type !== "discover" && search_type !== "googleNews";
-      const zeroMetrics: Metrics = { clicks: 0, impressions: 0, ctr: 0, ...(hasPosition ? { position: 0 } : {}) };
+      const zeroMetrics: Metrics = { clicks: 0, impressions: 0, ctr: 0, ...(hasQueryData ? { position: 0 } : {}) };
       const current = roundMetrics(currentData.rows?.[0] ?? zeroMetrics);
       const previous = roundMetrics(previousData.rows?.[0] ?? zeroMetrics);
 
@@ -136,7 +135,7 @@ export function registerPerformanceSummaryTool(
         previous,
         delta,
         delta_pct,
-        ...(withTopQueries ? { top_queries } : {}),
+        ...(hasQueryData ? { top_queries } : {}),
         _summary,
       });
     } catch (e) {

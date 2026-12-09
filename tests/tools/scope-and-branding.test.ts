@@ -118,6 +118,34 @@ describe("get_search_analytics: generative AI scope", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["the query dimension", { dimensions: ["query"] }],
+    ["filter_query", { filter_query: "shoes" }],
+    ["a generic query filter", { dimensions: ["page"], filters: [{ dimension: "query", operator: "contains", expression: "shoes" }] }],
+  ])("rejects scope generativeAi with %s before calling the API", async (_label, args) => {
+    const mockFetch = mockApiSequence({});
+    const text = errorText(await handler({ site_url: "example.com", scope: "generativeAi", ...args }, mockCtx));
+    expect(text).toContain("scope 'generativeAi' has no query-level data");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("with scope generativeAi, filter_page adds the page dimension and is sent to the API", async () => {
+    const mockFetch = mockApiSequence({ rows: [{ keys: ["https://example.com/blog/a"], clicks: 3, impressions: 90, ctr: 0.0333 }] });
+    const parsed = parseResult(await handler({ site_url: "example.com", scope: "generativeAi", filter_page: "/blog/" }, mockCtx));
+    expect(parseBody(mockFetch)).toMatchObject({
+      scope: "generativeAi",
+      dimensions: ["page"],
+      dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "page", operator: "contains", expression: "/blog/" }] }],
+    });
+    expect(parsed.rowCount).toBe(1);
+  });
+
+  it("still allows the query dimension for the overall scope", async () => {
+    const mockFetch = mockApiSequence({ rows: [] });
+    await handler({ site_url: "example.com", scope: "overall", dimensions: ["query"] }, mockCtx);
+    expect(parseBody(mockFetch)).toMatchObject({ scope: "overall", dimensions: ["query"] });
+  });
+
   it("aggregates by week without inventing a position", async () => {
     mockApiSequence({
       rows: [
@@ -241,16 +269,33 @@ describe("get_performance_summary: scope and position-less data", () => {
     expect(parsed.current).toEqual({ clicks: 0, impressions: 0, ctr: 0 });
   });
 
-  it("omits position for Discover, where the API returns none", async () => {
-    mockApiSequence(
+  it.each(["discover", "googleNews"])("for %s requests no query breakdown and omits position", async (search_type) => {
+    const mockFetch = mockApiSequence(
       { rows: [{ clicks: 5, impressions: 100, ctr: 0.05 }] },
       { rows: [{ clicks: 5, impressions: 100, ctr: 0.05 }] },
-      { rows: [] },
     );
-    const parsed = parseResult(await handler({ site_url: "example.com", search_type: "discover" }, mockCtx));
+    const parsed = parseResult(await handler({ site_url: "example.com", search_type }, mockCtx));
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(parseBody(mockFetch, 0)).not.toHaveProperty("dimensions");
+    expect(parseBody(mockFetch, 1)).not.toHaveProperty("dimensions");
+    expect(parsed).not.toHaveProperty("top_queries");
     expect(parsed.current).not.toHaveProperty("position");
-    expect(parsed._summary).not.toContain("NaN");
-    expect(parsed._summary).not.toContain("avg pos");
+    expect(parsed._summary).toBe("28-day summary: 5 clicks (0%), 100 impressions (0%), 5.0% CTR.");
+  });
+
+  it("for webMultimodal keeps top queries and position", async () => {
+    const mockFetch = mockApiSequence(
+      { rows: [{ clicks: 5, impressions: 100, ctr: 0.05, position: 4.24 }] },
+      { rows: [{ clicks: 4, impressions: 100, ctr: 0.04, position: 5.01 }] },
+      { rows: [{ keys: ["red shoes"], clicks: 3, impressions: 40, ctr: 0.075, position: 2 }] },
+    );
+    const parsed = parseResult(await handler({ site_url: "example.com", search_type: "webMultimodal" }, mockCtx));
+
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(parseBody(mockFetch, 2)).toMatchObject({ type: "webMultimodal", dimensions: ["query"], rowLimit: 10 });
+    expect(parsed.current).toMatchObject({ position: 4.2 });
+    expect((parsed.top_queries as Array<{ query: string }>)[0].query).toBe("red shoes");
   });
 
   it("rejects scope generativeAi with search_type image", async () => {

@@ -106,6 +106,20 @@ export function validateScope(scope: PerformanceScope | undefined, searchType: S
   }
 }
 
+/** The generative AI scope has no query-level data, neither as a breakdown nor as a filter. */
+export function validateGenerativeAiQuery(
+  scope: PerformanceScope | undefined,
+  dimensions: readonly string[] | undefined,
+  filters: readonly DimensionFilter[],
+): void {
+  if (scope !== "generativeAi") return;
+  if ((dimensions ?? []).includes("query") || filters.some((f) => f.dimension === "query")) {
+    throw new Error(
+      "scope 'generativeAi' has no query-level data: remove the 'query' dimension and any query filter. Break down by page, country, device or date instead.",
+    );
+  }
+}
+
 /** brandedClassification only supports equals BRANDED/NON_BRANDED and no query filter alongside. */
 export function validateBrandedClassification(dimensions: readonly string[] | undefined, filters: readonly DimensionFilter[]): void {
   const brandFilters = filters.filter((f) => f.dimension === "brandedClassification");

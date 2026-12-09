@@ -18,6 +18,7 @@ import {
   roundMetrics,
   positionDelta,
   validateScope,
+  validateGenerativeAiQuery,
   validateBrandedClassification,
   formatNum,
   pctChange,
@@ -229,12 +230,12 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
         .optional(),
       scope: z
         .enum(PERFORMANCE_SCOPES)
-        .describe("Performance scope. 'overall' (default): all results, including generative AI features. 'generativeAi': generative AI features only. Only with search_type web, webMultimodal or discover. Returns no position; use dimensions page, country, device or date, not query. Data available from 2026-05-18; no rows if the property has no generative AI impressions.")
+        .describe("Performance scope. 'overall' (default): all results, including generative AI features. 'generativeAi': generative AI features only. Only with search_type web, webMultimodal or discover. Returns no position and has no query-level data: use dimensions page, country, device or date; the query dimension and query filters are rejected. Data available from 2026-05-18; no rows if the property has no generative AI impressions.")
         .optional(),
       filter_query: z.string().optional()
         .describe("Filter queries containing this text (shorthand for contains-filter). Auto-adds 'query' dimension if dimensions not set."),
       filter_page: z.string().optional()
-        .describe("Filter pages containing this URL substring (shorthand for contains-filter). Auto-adds 'query' dimension if dimensions not set."),
+        .describe("Filter pages containing this URL substring (shorthand for contains-filter). Auto-adds 'page' dimension if dimensions not set."),
       filter_device: z.enum(["DESKTOP", "MOBILE", "TABLET"]).optional()
         .describe("Filter by device type."),
       filter_country: z.string().regex(/^[a-z]{3}$/).optional()
@@ -352,6 +353,7 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
       const effectiveDimensions = dimensions ?? (uniqueAutoDimensions.length > 0 ? uniqueAutoDimensions : undefined);
 
       validateScope(scope, search_type);
+      validateGenerativeAiQuery(scope, effectiveDimensions, allFilters);
       validateBrandedClassification(effectiveDimensions, allFilters);
 
       // Determine if we're in comparison mode
