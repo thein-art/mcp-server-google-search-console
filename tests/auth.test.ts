@@ -347,6 +347,36 @@ describe("auth", () => {
           refreshOAuthToken(FAKE_OAUTH_CONFIG, "1//bad-token"),
         ).rejects.toThrow("OAuth token refresh failed (401)");
       });
+
+      it("says how to sign in again when Google rejects the refresh token", async () => {
+        vi.stubEnv("GSC_OAUTH_TOKEN_FILE", "/fake/token.json");
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+          ok: false,
+          status: 400,
+          text: async () => '{"error": "invalid_grant", "error_description": "Token has been expired or revoked."}',
+        }));
+
+        const error = await refreshOAuthToken(FAKE_OAUTH_CONFIG, "1//expired-token").catch((e: Error) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        const message = (error as Error).message;
+        expect(message).toContain("OAuth token refresh failed (400)");
+        expect(message).toContain("invalid_grant");
+        expect(message).toContain('Delete "/fake/token.json" and restart the server');
+        expect(message).not.toContain("1//expired-token");
+      });
+
+      it("keeps Google's own message for other refresh failures", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          text: async () => "Backend Error",
+        }));
+
+        await expect(
+          refreshOAuthToken(FAKE_OAUTH_CONFIG, "1//some-token"),
+        ).rejects.toThrow("OAuth token refresh failed (500): Backend Error");
+      });
     });
 
     describe("createOAuthTokenProvider", () => {
