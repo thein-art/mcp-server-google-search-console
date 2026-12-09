@@ -16,10 +16,15 @@ import {
   today,
   validateDateRange,
   roundMetrics,
+  positionDelta,
+  validateScope,
+  validateGenerativeAiQuery,
+  validateBrandedClassification,
   formatNum,
   pctChange,
 } from "../util.js";
 import type { Metrics } from "../util.js";
+import { SEARCH_TYPES, PERFORMANCE_SCOPES, BRANDED_CLASSIFICATIONS } from "../types.js";
 
 function daysBetween(start: string, end: string): number {
   const s = new Date(start + "T00:00:00Z");
@@ -43,8 +48,9 @@ function buildStandardSummary(
     const clicks = r.clicks as number;
     const impressions = r.impressions as number;
     const ctr = r.ctr as number;
-    const position = r.position as number;
-    return `${days} days: ${formatNum(clicks)} clicks, ${formatNum(impressions)} impressions, ${(ctr * 100).toFixed(1)}% CTR, avg pos ${position}.`;
+    const position = r.position as number | undefined;
+    const posNote = position === undefined ? "" : `, avg pos ${position}`;
+    return `${days} days: ${formatNum(clicks)} clicks, ${formatNum(impressions)} impressions, ${(ctr * 100).toFixed(1)}% CTR${posNote}.`;
   }
 
   // With dimensions — summarize totals + top entry
@@ -124,6 +130,8 @@ export function aggregateByDateGranularity(
   dateIndex: number,
 ): Array<Record<string, unknown>> {
   const buckets = new Map<string, { clicks: number; impressions: number; positionWeighted: number; keys: string[] }>();
+  // Position is absent for Discover, Google News and the generative AI scope.
+  const hasPosition = rows.every((row) => typeof (row as unknown as Metrics).position === "number");
 
   for (const row of rows) {
     const keys = (row.keys as string[]) ?? [];
@@ -135,7 +143,7 @@ export function aggregateByDateGranularity(
     const existing = buckets.get(bucketKey);
     const clicks = (row as unknown as Metrics).clicks;
     const impressions = (row as unknown as Metrics).impressions;
-    const position = (row as unknown as Metrics).position;
+    const position = (row as unknown as Metrics).position ?? 0;
 
     if (existing) {
       existing.clicks += clicks;
@@ -159,7 +167,7 @@ export function aggregateByDateGranularity(
       clicks: b.clicks,
       impressions: b.impressions,
       ctr,
-      position,
+      ...(hasPosition ? { position } : {}),
     };
   });
 }
@@ -202,6 +210,8 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
       "For period comparisons (winners/losers), use compare_period or compare_start_date/compare_end_date.",
       "Prefer convenience filters (filter_query, filter_page, filter_device, filter_country) over generic filters.",
       "Country codes: ISO 3166-1 alpha-3 lowercase (e.g. 'deu', 'fra', 'usa'). Device values: DESKTOP, MOBILE, TABLET.",
+      "For performance in generative AI features only (e.g. AI Overviews, AI Mode), set scope to 'generativeAi': returns clicks, impressions and CTR, no position and no query breakdown; data starts 2026-05-18.",
+      "For brand vs. non-brand traffic, use filter_branded or the 'brandedClassification' dimension.",
     ].join(" "),
     inputSchema: z.object({
       site_url: completableSiteUrl,
@@ -215,20 +225,26 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
         .describe("REQUIRED for breakdowns. Without this, returns one aggregated row. Common: ['query'] for keywords, ['page'] for URLs, ['date','query'] for trends. Order determines keys[] order in response. Auto-inferred from convenience filters if omitted.")
         .optional(),
       search_type: z
-        .enum(["web", "image", "video", "news", "googleNews", "discover"])
-        .describe("Search type to filter by. Defaults to 'web'.")
+        .enum(SEARCH_TYPES)
+        .describe("Search type to filter by. Defaults to 'web'. 'webMultimodal': Google Lens, Circle to Search and image uploads in Google Search.")
+        .optional(),
+      scope: z
+        .enum(PERFORMANCE_SCOPES)
+        .describe("Performance scope. 'overall' (default): all results, including generative AI features. 'generativeAi': generative AI features only. Only with search_type web, webMultimodal or discover. Returns no position and has no query-level data: use dimensions page, country, device or date; the query dimension and query filters are rejected. Data available from 2026-05-18; no rows if the property has no generative AI impressions.")
         .optional(),
       filter_query: z.string().optional()
         .describe("Filter queries containing this text (shorthand for contains-filter). Auto-adds 'query' dimension if dimensions not set."),
       filter_page: z.string().optional()
-        .describe("Filter pages containing this URL substring (shorthand for contains-filter). Auto-adds 'query' dimension if dimensions not set."),
+        .describe("Filter pages containing this URL substring (shorthand for contains-filter). Auto-adds 'page' dimension if dimensions not set."),
       filter_device: z.enum(["DESKTOP", "MOBILE", "TABLET"]).optional()
         .describe("Filter by device type."),
       filter_country: z.string().regex(/^[a-z]{3}$/).optional()
         .describe("Filter by country (ISO 3166-1 alpha-3 lowercase, e.g. 'deu', 'usa', 'fra')."),
+      filter_branded: z.enum(BRANDED_CLASSIFICATIONS).optional()
+        .describe("Filter by Google's branded/non-branded query classification. Cannot be combined with a query filter. Data from 2026-02-21, only for top-level properties with sufficient query volume."),
       filters: z
         .array(dimensionFilterSchema)
-        .describe("Advanced dimension filters (AND-combined). Operators: equals, notEquals, contains, notContains, includingRegex, excludingRegex. Merged with convenience filters. Note: page/query filters are case-sensitive.")
+        .describe("Advanced dimension filters (AND-combined). Operators: equals, notEquals, contains, notContains, includingRegex, excludingRegex. Merged with convenience filters. Note: page/query filters are case-sensitive. brandedClassification only supports 'equals' with BRANDED or NON_BRANDED.")
         .optional(),
       compare_period: z
         .enum(["previous_period", "year_over_year"])
@@ -278,10 +294,12 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
     end_date,
     dimensions,
     search_type,
+    scope,
     filter_query,
     filter_page,
     filter_device,
     filter_country,
+    filter_branded,
     filters,
     compare_period,
     compare_start_date,
@@ -326,9 +344,17 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
         autoFilters.push({ dimension: "country", operator: "equals", expression: filter_country });
       }
 
+      if (filter_branded) {
+        autoFilters.push({ dimension: "brandedClassification", operator: "equals", expression: filter_branded });
+      }
+
       const allFilters = [...autoFilters, ...(filters ?? [])];
       const uniqueAutoDimensions = [...new Set(autoDimensions)];
       const effectiveDimensions = dimensions ?? (uniqueAutoDimensions.length > 0 ? uniqueAutoDimensions : undefined);
+
+      validateScope(scope, search_type);
+      validateGenerativeAiQuery(scope, effectiveDimensions, allFilters);
+      validateBrandedClassification(effectiveDimensions, allFilters);
 
       // Determine if we're in comparison mode
       let compareStart: string | undefined;
@@ -354,6 +380,7 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
         };
         if (effectiveDimensions) body.dimensions = effectiveDimensions;
         if (search_type) body.type = search_type;
+        if (scope) body.scope = scope;
         if (aggregation_type) body.aggregationType = aggregation_type;
         if (data_state) body.dataState = data_state;
         if (allFilters.length > 0) {
@@ -396,6 +423,7 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
           _summary: buildStandardSummary(rows, resolvedStart, resolvedEnd, effectiveDimensions),
           site: siteUrl,
           dateRange: { start: resolvedStart, end: resolvedEnd },
+          ...(scope ? { scope } : {}),
           rows,
           rowCount: rows.length,
           aggregationType: data.responseAggregationType,
@@ -456,11 +484,12 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
         row.previous = prevMetrics;
 
         if (curMetrics && prevMetrics) {
+          const posDelta = positionDelta(curMetrics, prevMetrics);
           row.delta = {
             clicks: curMetrics.clicks - prevMetrics.clicks,
             impressions: curMetrics.impressions - prevMetrics.impressions,
             ctr: Math.round((curMetrics.ctr - prevMetrics.ctr) * 10000) / 10000,
-            position: Math.round((curMetrics.position - prevMetrics.position) * 10) / 10,
+            ...(posDelta === undefined ? {} : { position: posDelta }),
           };
         }
 
@@ -495,6 +524,7 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
         site: siteUrl,
         currentPeriod: { start: resolvedStart, end: resolvedEnd },
         previousPeriod: { start: compareStart, end: compareEnd },
+        ...(scope ? { scope } : {}),
         _comparison: `${inBoth} in both periods, ${onlyCurrent} only in current (new), ${onlyPrevious} only in previous (lost). Rows with null current/previous were not in that period's top ${apiLimit} results.`,
         rows: trimmed,
         rowCount: trimmed.length,

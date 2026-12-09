@@ -19,6 +19,7 @@ Community-built MCP server for the Google Search Console API. Provides search an
 - **Safety gates** — `delete_sitemap` requires explicit `confirm: true`
 - **Minimal dependencies** — only `@modelcontextprotocol/server` and `zod`
 - **Current protocol** — speaks MCP revision 2026-07-28 and still serves clients on earlier revisions
+- **Generative AI performance** — clicks, impressions and CTR from generative AI features via `scope: generativeAi` (no extra OAuth scope needed)
 
 ## Quick Start
 
@@ -159,8 +160,8 @@ docker build -t gsc-mcp .
 |------|-------------|
 | `list_sites` | List all GSC properties accessible by the current credentials |
 | `get_site` | Get details for a specific property (permission level, verification) |
-| `get_search_analytics` | Query search performance data with dimensions, filters, date ranges, and comparison mode |
-| `get_performance_summary` | Quick performance overview: current vs previous period metrics, deltas, and top 10 queries in a single call |
+| `get_search_analytics` | Query search performance data with dimensions, filters, date ranges, and comparison mode. Supports the generative AI scope (`scope: generativeAi`), branded/non-branded classification, and all search types including `webMultimodal` |
+| `get_performance_summary` | Quick performance overview: current vs previous period metrics, deltas, and top 10 queries in a single call. Also works for Discover, Google News and the generative AI scope (`scope: generativeAi`), which have no query data and no average position |
 | `inspect_url` | Check a URL's indexing status, mobile usability, and rich results |
 | `batch_inspect_urls` | Inspect multiple URLs concurrently (up to 20) with a single call |
 | `list_sitemaps` | List all sitemaps for a property with aggregated health summary |

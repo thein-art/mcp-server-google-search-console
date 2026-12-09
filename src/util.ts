@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { DIMENSIONS, FILTER_OPERATORS } from "./types.js";
+import { DIMENSIONS, FILTER_OPERATORS, GENERATIVE_AI_SEARCH_TYPES } from "./types.js";
+import type { DimensionFilter, PerformanceScope, SearchType } from "./types.js";
 
 // --- Zod Schemas (derived from single source of truth in types.ts) ---
 
@@ -73,7 +74,8 @@ export interface Metrics {
   clicks: number;
   impressions: number;
   ctr: number;
-  position: number;
+  /** Absent where the API returns no position: Discover, Google News, generative AI scope. */
+  position?: number;
 }
 
 export function roundMetrics(r: Metrics): Metrics {
@@ -81,8 +83,55 @@ export function roundMetrics(r: Metrics): Metrics {
     clicks: r.clicks,
     impressions: r.impressions,
     ctr: Math.round(r.ctr * 10000) / 10000,
-    position: Math.round(r.position * 10) / 10,
+    ...(typeof r.position === "number" ? { position: Math.round(r.position * 10) / 10 } : {}),
   };
+}
+
+/** Position difference, or undefined when either side has no position. */
+export function positionDelta(cur: Metrics, prev: Metrics): number | undefined {
+  if (cur.position === undefined || prev.position === undefined) return undefined;
+  return Math.round((cur.position - prev.position) * 10) / 10;
+}
+
+// --- Request validation shared by the search analytics tools ---
+
+/** scope "generativeAi" is only supported for some search types. */
+export function validateScope(scope: PerformanceScope | undefined, searchType: SearchType | undefined): void {
+  if (scope !== "generativeAi") return;
+  const type = searchType ?? "web";
+  if (!GENERATIVE_AI_SEARCH_TYPES.includes(type)) {
+    throw new Error(
+      `scope 'generativeAi' is not supported for search_type '${type}'. Use one of: ${GENERATIVE_AI_SEARCH_TYPES.join(", ")}.`,
+    );
+  }
+}
+
+/** The generative AI scope has no query-level data, neither as a breakdown nor as a filter. */
+export function validateGenerativeAiQuery(
+  scope: PerformanceScope | undefined,
+  dimensions: readonly string[] | undefined,
+  filters: readonly DimensionFilter[],
+): void {
+  if (scope !== "generativeAi") return;
+  if ((dimensions ?? []).includes("query") || filters.some((f) => f.dimension === "query")) {
+    throw new Error(
+      "scope 'generativeAi' has no query-level data: remove the 'query' dimension and any query filter. Break down by page, country, device or date instead.",
+    );
+  }
+}
+
+/** brandedClassification only supports equals BRANDED/NON_BRANDED and no query filter alongside. */
+export function validateBrandedClassification(dimensions: readonly string[] | undefined, filters: readonly DimensionFilter[]): void {
+  const brandFilters = filters.filter((f) => f.dimension === "brandedClassification");
+  for (const f of brandFilters) {
+    if (f.operator !== "equals" || (f.expression !== "BRANDED" && f.expression !== "NON_BRANDED")) {
+      throw new Error("brandedClassification filters only support operator 'equals' with expression 'BRANDED' or 'NON_BRANDED'.");
+    }
+  }
+  const usesBrand = brandFilters.length > 0 || (dimensions ?? []).includes("brandedClassification");
+  if (usesBrand && filters.some((f) => f.dimension === "query")) {
+    throw new Error("brandedClassification (as filter or dimension) cannot be combined with a query filter in the same request.");
+  }
 }
 
 export function formatNum(n: number): string {

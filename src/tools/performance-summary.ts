@@ -12,10 +12,13 @@ import {
   daysAgo,
   today,
   roundMetrics,
+  positionDelta,
+  validateScope,
   formatNum,
   pctChange,
 } from "../util.js";
 import type { Metrics } from "../util.js";
+import { SEARCH_TYPES, PERFORMANCE_SCOPES } from "../types.js";
 
 const PERIOD_DAYS: Record<string, number> = { "7d": 7, "28d": 28, "90d": 90 };
 
@@ -30,7 +33,9 @@ export function registerPerformanceSummaryTool(
     description: [
       "Get a quick performance overview for a site: aggregated metrics for the current period,",
       "automatic comparison with the previous period (same length), and top 10 queries by clicks.",
+      "Discover, Google News and the generative AI scope have no query data and no average position, so top_queries and position are omitted there.",
       "One call instead of multiple get_search_analytics calls. Ideal for 'how is the site doing?' questions.",
+      "Set scope to 'generativeAi' for performance in generative AI features only (data from 2026-05-18).",
     ].join(" "),
     inputSchema: z.object({
       site_url: completableSiteUrl,
@@ -39,8 +44,12 @@ export function registerPerformanceSummaryTool(
         .describe("Time period to summarize. Default: '28d'.")
         .optional(),
       search_type: z
-        .enum(["web", "image", "video", "news", "googleNews", "discover"])
-        .describe("Search type to filter by. Default: 'web'.")
+        .enum(SEARCH_TYPES)
+        .describe("Search type to filter by. Default: 'web'. 'webMultimodal': Google Lens, Circle to Search and image uploads.")
+        .optional(),
+      scope: z
+        .enum(PERFORMANCE_SCOPES)
+        .describe("'overall' (default) or 'generativeAi' (generative AI features only; search_type web, webMultimodal or discover).")
         .optional(),
     }),
     annotations: {
@@ -49,8 +58,11 @@ export function registerPerformanceSummaryTool(
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ site_url, period, search_type }, { mcpReq: { signal } }) => {
+  }, async ({ site_url, period, search_type, scope }, { mcpReq: { signal } }) => {
     try {
+      validateScope(scope, search_type);
+      // Discover, Google News and the generative AI scope report neither queries nor an average position.
+      const hasQueryData = scope !== "generativeAi" && search_type !== "discover" && search_type !== "googleNews";
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
       const days = PERIOD_DAYS[period ?? "28d"];
       const endDate = today();
@@ -67,6 +79,7 @@ export function registerPerformanceSummaryTool(
         };
         if (dims) body.dimensions = dims;
         if (search_type) body.type = search_type;
+        if (scope) body.scope = scope;
         if (limit) body.rowLimit = limit;
         return body;
       };
@@ -74,25 +87,30 @@ export function registerPerformanceSummaryTool(
       const [currentData, previousData, topQueriesData] = await Promise.all([
         client.post<SearchAnalyticsResponse>(endpoint, buildBody(startDate, endDate), signal),
         client.post<SearchAnalyticsResponse>(endpoint, buildBody(prevStartDate, prevEndDate), signal),
-        client.post<SearchAnalyticsResponse>(endpoint, buildBody(startDate, endDate, ["query"], 10), signal),
+        hasQueryData
+          ? client.post<SearchAnalyticsResponse>(endpoint, buildBody(startDate, endDate, ["query"], 10), signal)
+          : Promise.resolve<SearchAnalyticsResponse>({}),
       ]);
 
-      const zeroMetrics: Metrics = { clicks: 0, impressions: 0, ctr: 0, position: 0 };
+      const zeroMetrics: Metrics = { clicks: 0, impressions: 0, ctr: 0, ...(hasQueryData ? { position: 0 } : {}) };
       const current = roundMetrics(currentData.rows?.[0] ?? zeroMetrics);
       const previous = roundMetrics(previousData.rows?.[0] ?? zeroMetrics);
 
+      const posDelta = positionDelta(current, previous);
       const delta: Metrics = {
         clicks: current.clicks - previous.clicks,
         impressions: current.impressions - previous.impressions,
         ctr: Math.round((current.ctr - previous.ctr) * 10000) / 10000,
-        position: Math.round((current.position - previous.position) * 10) / 10,
+        ...(posDelta === undefined ? {} : { position: posDelta }),
       };
 
       const delta_pct = {
         clicks: pctChange(current.clicks, previous.clicks),
         impressions: pctChange(current.impressions, previous.impressions),
         ctr: pctChange(current.ctr, previous.ctr),
-        position: pctChange(current.position, previous.position),
+        ...(current.position === undefined || previous.position === undefined
+          ? {}
+          : { position: pctChange(current.position, previous.position) }),
       };
 
       const top_queries = (topQueriesData.rows ?? []).map((r) => ({
@@ -102,11 +120,12 @@ export function registerPerformanceSummaryTool(
 
       const topQuery = top_queries[0];
       const topQueryNote = topQuery ? ` Top query: '${topQuery.query}' (${formatNum(topQuery.clicks)} clicks).` : "";
-      const _summary = `${days}-day summary: ${formatNum(current.clicks)} clicks (${delta_pct.clicks}), ${formatNum(current.impressions)} impressions (${delta_pct.impressions}), ${(current.ctr * 100).toFixed(1)}% CTR, avg pos ${current.position}.${topQueryNote}`;
+      const _summary = `${days}-day summary: ${formatNum(current.clicks)} clicks (${delta_pct.clicks}), ${formatNum(current.impressions)} impressions (${delta_pct.impressions}), ${(current.ctr * 100).toFixed(1)}% CTR${current.position === undefined ? "" : `, avg pos ${current.position}`}.${topQueryNote}`;
 
       return toolResult({
         ...(resolvedNote ? { _resolved: resolvedNote } : {}),
         site: siteUrl,
+        ...(scope ? { scope } : {}),
         period: {
           label: period ?? "28d",
           current: { start: startDate, end: endDate },
@@ -116,7 +135,7 @@ export function registerPerformanceSummaryTool(
         previous,
         delta,
         delta_pct,
-        top_queries,
+        ...(hasQueryData ? { top_queries } : {}),
         _summary,
       });
     } catch (e) {

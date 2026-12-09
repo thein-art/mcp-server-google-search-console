@@ -49,10 +49,21 @@ export interface SiteList {
 
 // Search Analytics
 
-export const DIMENSIONS = ["date", "query", "page", "country", "device", "searchAppearance", "hour"] as const;
+export const DIMENSIONS = ["date", "query", "page", "country", "device", "searchAppearance", "brandedClassification", "hour"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
-export type SearchType = "web" | "image" | "video" | "news" | "googleNews" | "discover";
+export const SEARCH_TYPES = ["web", "webMultimodal", "image", "video", "news", "googleNews", "discover"] as const;
+export type SearchType = (typeof SEARCH_TYPES)[number];
+
+/** Performance scope: everything, or generative AI features only (data from 2026-05-18). */
+export const PERFORMANCE_SCOPES = ["overall", "generativeAi"] as const;
+export type PerformanceScope = (typeof PERFORMANCE_SCOPES)[number];
+
+/** Search types for which scope "generativeAi" is supported. */
+export const GENERATIVE_AI_SEARCH_TYPES: readonly SearchType[] = ["web", "webMultimodal", "discover"];
+
+export const BRANDED_CLASSIFICATIONS = ["BRANDED", "NON_BRANDED"] as const;
+export type BrandedClassification = (typeof BRANDED_CLASSIFICATIONS)[number];
 
 export type AggregationType = "auto" | "byPage" | "byProperty";
 
@@ -82,7 +93,8 @@ export interface SearchAnalyticsRow {
   clicks: number;
   impressions: number;
   ctr: number;
-  position: number;
+  /** Not returned for type discover/googleNews or scope generativeAi. */
+  position?: number;
 }
 
 export interface SearchAnalyticsMetadata {
