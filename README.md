@@ -37,10 +37,20 @@ Community-built MCP server for the Google Search Console API. Provides search an
 
 1. In Google Cloud Console, create **OAuth 2.0 Client ID** (type: Desktop app)
 2. Download the client credentials JSON
-3. Set `GSC_OAUTH_CLIENT_FILE` — the server will open a browser for consent on first run
-4. Tokens are cached at `~/.config/gsc-mcp/oauth-token.json` (or `GSC_OAUTH_TOKEN_FILE`)
+3. Sign in once from a terminal, with `GSC_OAUTH_CLIENT_FILE` pointing to that file:
+
+   ```bash
+   GSC_OAUTH_CLIENT_FILE=/path/to/client_secret.json npx -y mcp-server-google-search-console
+   ```
+
+   The server prints a Google sign-in URL. Open it in a browser on the same machine (the callback goes to `http://localhost:3847`) and grant access. When the terminal shows `Server started.`, stop the server with Ctrl+C. MCP clients do not show this URL, so the first sign-in cannot happen from inside a client.
+4. Tokens are cached at `~/.config/gsc-mcp/oauth-token.json` (or `GSC_OAUTH_TOKEN_FILE`) and refreshed automatically
+
+To sign in again — after changing `GSC_SCOPES`, or when a tool reports `invalid_grant` — delete the token file and repeat step 3. If the OAuth consent screen of your Google Cloud project is in **Testing** status, Google expires refresh tokens after 7 days; set it to **In production** to avoid that.
 
 ### 2. Configure Your Client
+
+The examples use a service account. For OAuth, set `GSC_OAUTH_CLIENT_FILE` instead of `GSC_SERVICE_ACCOUNT_KEY_FILE`.
 
 <details open>
 <summary><strong>Claude Code</strong></summary>
@@ -158,10 +168,10 @@ docker build -t gsc-mcp .
 
 | Tool | Description |
 |------|-------------|
-| `list_sites` | List all GSC properties accessible by the current credentials |
+| `list_sites` | List all GSC properties accessible by the current credentials, including platform properties (YouTube, Instagram, TikTok, X) |
 | `get_site` | Get details for a specific property (permission level, verification) |
 | `get_search_analytics` | Query search performance data with dimensions, filters, date ranges, and comparison mode. Supports the generative AI scope (`scope: generativeAi`), branded/non-branded classification, and all search types including `webMultimodal` |
-| `get_performance_summary` | Quick performance overview: current vs previous period metrics, deltas, and top 10 queries in a single call. Also works for Discover, Google News and the generative AI scope (`scope: generativeAi`), which have no query data and no average position |
+| `get_performance_summary` | Quick performance overview: metrics for the current and the previous period (complete days only), deltas, and top 10 queries in a single call. Also works for Discover, Google News and the generative AI scope (`scope: generativeAi`), which have no query data and no average position |
 | `inspect_url` | Check a URL's indexing status, mobile usability, and rich results |
 | `batch_inspect_urls` | Inspect multiple URLs concurrently (up to 20) with a single call |
 | `list_sitemaps` | List all sitemaps for a property with aggregated health summary |
@@ -190,7 +200,7 @@ Guided multi-step SEO workflows that guide LLMs through structured analysis.
 | URI | Description |
 |-----|-------------|
 | `sites://list` | Auto-discovery of all GSC properties accessible with current credentials. Enables LLMs to discover available sites without calling `list_sites` first. |
-| `sitemaps://{site_url}` | Sitemaps for a specific property (e.g. `sitemaps://sc-domain:example.com`) with health summary, errors, warnings, and index rates. |
+| `sitemaps://{site_url}` | Sitemaps for a specific property with health summary, errors, warnings, and index rates. `{site_url}` is the percent-encoded property URL (e.g. `sitemaps://sc-domain%3Aexample.com`) or a bare domain (`sitemaps://example.com`). |
 
 ## Environment Variables
 
@@ -200,7 +210,7 @@ Guided multi-step SEO workflows that guide LLMs through structured analysis.
 | `GSC_SERVICE_ACCOUNT_KEY` | * | Inline service account JSON (alternative to file) |
 | `GSC_OAUTH_CLIENT_FILE` | * | Path to OAuth client credentials JSON (Desktop app type) |
 | `GSC_OAUTH_TOKEN_FILE` | No | Custom path for cached OAuth tokens (default: `~/.config/gsc-mcp/oauth-token.json`) |
-| `GSC_SCOPES` | No | OAuth scope. Default: `webmasters.readonly`. Set to `https://www.googleapis.com/auth/webmasters` for write access |
+| `GSC_SCOPES` | No | OAuth scope. Default: `https://www.googleapis.com/auth/webmasters.readonly` (read-only). Set to `https://www.googleapis.com/auth/webmasters` for write access |
 
 \* **Auth priority:** OAuth (`GSC_OAUTH_CLIENT_FILE`) > Service Account (`GSC_SERVICE_ACCOUNT_KEY_FILE` or `GSC_SERVICE_ACCOUNT_KEY`). At least one must be configured.
 
