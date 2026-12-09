@@ -10,7 +10,8 @@ import {
   encodeSiteUrl,
   resolveSiteUrl,
   daysAgo,
-  today,
+  addDays,
+  FINAL_DATA_LAG_DAYS,
   roundMetrics,
   positionDelta,
   validateScope,
@@ -33,6 +34,7 @@ export function registerPerformanceSummaryTool(
     description: [
       "Get a quick performance overview for a site: aggregated metrics for the current period,",
       "automatic comparison with the previous period (same length), and top 10 queries by clicks.",
+      "Both periods cover complete days only: the current period ends 3 days ago, because newer data is not final yet. The exact dates are returned in 'period'.",
       "Discover, Google News and the generative AI scope have no query data and no average position, so top_queries and position are omitted there.",
       "One call instead of multiple get_search_analytics calls. Ideal for 'how is the site doing?' questions.",
       "Set scope to 'generativeAi' for performance in generative AI features only (data from 2026-05-18).",
@@ -65,10 +67,11 @@ export function registerPerformanceSummaryTool(
       const hasQueryData = scope !== "generativeAi" && search_type !== "discover" && search_type !== "googleNews";
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
       const days = PERIOD_DAYS[period ?? "28d"];
-      const endDate = today();
-      const startDate = daysAgo(days);
-      const prevEndDate = daysAgo(days + 1);
-      const prevStartDate = daysAgo(days * 2 + 1);
+      // Two back-to-back periods of exactly `days` days, both made of days whose data is final.
+      const endDate = daysAgo(FINAL_DATA_LAG_DAYS);
+      const startDate = addDays(endDate, -(days - 1));
+      const prevEndDate = addDays(startDate, -1);
+      const prevStartDate = addDays(prevEndDate, -(days - 1));
 
       const endpoint = `/sites/${encodeSiteUrl(siteUrl)}/searchAnalytics/query`;
 

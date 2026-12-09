@@ -46,6 +46,23 @@ export function daysAgo(n: number): string {
   return utcDateString(d);
 }
 
+/** Shift a YYYY-MM-DD date by a number of days. */
+export function addDays(date: string, days: number): string {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return utcDateString(d);
+}
+
+/**
+ * Search Console data is final after about 2-3 days. Default date ranges end this
+ * many days ago, so they only cover complete days: a range that reaches up to today
+ * has no data for its last days and looks like a drop when compared with an earlier one.
+ */
+export const FINAL_DATA_LAG_DAYS = 3;
+
+/** Length of the default date range in days. */
+export const DEFAULT_RANGE_DAYS = 28;
+
 export function validateDateRange(startDate: string, endDate: string): void {
   if (startDate > endDate) {
     throw new Error(`Invalid date range: start_date (${startDate}) is after end_date (${endDate}).`);

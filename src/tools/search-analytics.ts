@@ -14,6 +14,9 @@ import {
   resolveSiteUrl,
   daysAgo,
   today,
+  addDays,
+  FINAL_DATA_LAG_DAYS,
+  DEFAULT_RANGE_DAYS,
   validateDateRange,
   roundMetrics,
   positionDelta,
@@ -30,6 +33,23 @@ function daysBetween(start: string, end: string): number {
   const s = new Date(start + "T00:00:00Z");
   const e = new Date(end + "T00:00:00Z");
   return Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
+}
+
+/**
+ * Fill in missing dates. The default range is 28 days long and, unless fresh data
+ * was asked for, ends on the latest day whose data is normally final.
+ */
+export function resolveDateRange(
+  startDate: string | undefined,
+  endDate: string | undefined,
+  dataState?: "all" | "final" | "hourly_all",
+): { start: string; end: string } {
+  const fresh = dataState === "all" || dataState === "hourly_all";
+  let end = endDate ?? (fresh ? today() : daysAgo(FINAL_DATA_LAG_DAYS));
+  // A start date inside the last few days still gets a range that contains it.
+  if (!endDate && startDate && startDate > end) end = today();
+  const start = startDate ?? addDays(end, -(DEFAULT_RANGE_DAYS - 1));
+  return { start, end };
 }
 
 /** Build a human-readable _summary for standard (non-comparison) results. */
@@ -206,7 +226,7 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
       "Query Google Search Console search analytics data (clicks, impressions, CTR, position).",
       "IMPORTANT: Without dimensions, returns a single aggregated row. Set dimensions (e.g. ['query'], ['page'], ['date','query']) to get per-keyword/per-page/per-date breakdowns.",
       "Sorted by clicks descending (by date ascending when date dimension is used). API returns top results, not all.",
-      "Data is typically finalized with a 2-3 day delay. Default date range: last 28 days.",
+      "Data is typically finalized with a 2-3 day delay. Default date range: the last 28 complete days, ending 3 days ago (ending today with data_state 'all' or 'hourly_all').",
       "For period comparisons (winners/losers), use compare_period or compare_start_date/compare_end_date.",
       "Prefer convenience filters (filter_query, filter_page, filter_device, filter_country) over generic filters.",
       "Country codes: ISO 3166-1 alpha-3 lowercase (e.g. 'deu', 'fra', 'usa'). Device values: DESKTOP, MOBILE, TABLET.",
@@ -216,10 +236,10 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
     inputSchema: z.object({
       site_url: completableSiteUrl,
       start_date: dateSchema
-        .describe("Start date (YYYY-MM-DD). Defaults to 28 days ago. Note: Google uses PT timezone for dates.")
+        .describe("Start date (YYYY-MM-DD). Defaults to 27 days before the end date (a 28-day range). Note: Google uses PT timezone for dates.")
         .optional(),
       end_date: dateSchema
-        .describe("End date (YYYY-MM-DD). Defaults to today. Finalized data is typically 2-3 days behind.")
+        .describe("End date (YYYY-MM-DD). Defaults to 3 days ago, the latest day whose data is normally final; with data_state 'all' or 'hourly_all' it defaults to today.")
         .optional(),
       dimensions: dimensionsSchema
         .describe("REQUIRED for breakdowns. Without this, returns one aggregated row. Common: ['query'] for keywords, ['page'] for URLs, ['date','query'] for trends. Order determines keys[] order in response. Auto-inferred from convenience filters if omitted.")
@@ -321,8 +341,7 @@ export function registerSearchAnalyticsTool(server: McpServer, client: GscApiCli
 
       const { siteUrl, resolvedNote } = await resolveSiteUrl(resolver, site_url as string);
 
-      const resolvedStart = start_date ?? daysAgo(28);
-      const resolvedEnd = end_date ?? today();
+      const { start: resolvedStart, end: resolvedEnd } = resolveDateRange(start_date, end_date, data_state);
       validateDateRange(resolvedStart, resolvedEnd);
 
       // Build convenience filters
