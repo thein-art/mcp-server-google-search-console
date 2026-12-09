@@ -10,6 +10,9 @@ const PERMISSION_SHORT: Record<PermissionLevel, string> = {
   siteUnverifiedUser: "unverified",
 };
 
+/** Platform properties (YouTube, Instagram, TikTok, X), e.g. "sc-creator-profile:tiktok.com/user/xyz". */
+const PLATFORM_PREFIX = "sc-creator-profile:";
+
 /** Extract the effective root domain from any site URL for grouping. */
 function getRootDomain(siteUrl: string): string {
   if (siteUrl.startsWith("sc-domain:")) return siteUrl.slice(10);
@@ -23,12 +26,15 @@ function getRootDomain(siteUrl: string): string {
 interface CompactSite {
   url: string;
   permission: string;
-  type: "domain" | "https" | "http" | "subdir";
+  type: "domain" | "https" | "http" | "subdir" | "platform";
   note?: string;
+  platform?: string;
+  handle?: string;
 }
 
 function classifySite(siteUrl: string): CompactSite["type"] {
   if (siteUrl.startsWith("sc-domain:")) return "domain";
+  if (siteUrl.startsWith(PLATFORM_PREFIX)) return "platform";
   try {
     const u = new URL(siteUrl);
     if (u.pathname !== "/") return "subdir";
@@ -62,6 +68,7 @@ export function registerListSitesTool(server: McpServer, client: GscApiClient) {
       "Each group shows a recommended default property (domain > https > http).",
       "Subdir properties exist for scoped analysis (e.g. per-language URL inspection quotas) — use them when the user asks about a specific section.",
       "Properties with 'unverified' permission return 403 on API calls.",
+      "Platform properties (url starts with 'sc-creator-profile:', e.g. a YouTube channel or TikTok profile) are listed individually with platform and handle; pass their url unchanged as site_url.",
     ].join(" "),
     annotations: {
       readOnlyHint: true,
@@ -79,12 +86,14 @@ export function registerListSitesTool(server: McpServer, client: GscApiClient) {
         url: s.siteUrl,
         permission: PERMISSION_SHORT[s.permissionLevel] ?? s.permissionLevel,
         type: classifySite(s.siteUrl),
+        ...(s.platformProperty?.platform ? { platform: s.platformProperty.platform } : {}),
+        ...(s.platformProperty?.handle ? { handle: s.platformProperty.handle } : {}),
       }));
 
-      // Group by root domain
+      // Group by root domain. A platform property is not a website: it stays on its own.
       const groups = new Map<string, CompactSite[]>();
       for (const s of all) {
-        const root = getRootDomain(s.url);
+        const root = s.type === "platform" ? s.url : getRootDomain(s.url);
         let group = groups.get(root);
         if (!group) {
           group = [];
@@ -94,7 +103,7 @@ export function registerListSitesTool(server: McpServer, client: GscApiClient) {
       }
 
       // Build output: single-property domains stay flat, multi-property domains get grouped
-      type SingleEntry = { url: string; permission: string; note?: string };
+      type SingleEntry = { url: string; permission: string; note?: string; platform?: string; handle?: string };
       type GroupEntry = { domain: string; default: string; properties: CompactSite[] };
       const output: Array<SingleEntry | GroupEntry> = [];
 
@@ -102,6 +111,8 @@ export function registerListSitesTool(server: McpServer, client: GscApiClient) {
         if (props.length === 1) {
           const s = props[0];
           const entry: SingleEntry = { url: s.url, permission: s.permission };
+          if (s.platform) entry.platform = s.platform;
+          if (s.handle) entry.handle = s.handle;
           if (s.permission === "unverified") entry.note = "no API access";
           output.push(entry);
         } else {
